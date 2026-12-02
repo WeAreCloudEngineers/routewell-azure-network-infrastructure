@@ -1,297 +1,287 @@
 # RouteWell — Traffic Flow and Architecture
 
-**Project:** Multi-Tier VNet Architecture with Access Control (Group 1)
-**Phase:** Phase 0, Section 2.3 — Public Access Mechanism (Sub-Group 3)
-**Task:** Traffic flow and architecture: Internet → Web VM, Web VM → App VM and App VM → DB VM communication, plus the denied Web VM → DB VM path
-**Author:** Joshua Ojegbile
-**Status:** Proposed design. Nothing in this document has been tested on Azure yet (see Section 8).
+| | |
+|---|---|
+| **Project** | Multi-Tier VNet Architecture with Access Control (Group 1) |
+| **Phase** | Phase 0, Section 2.3 — Public Access Mechanism (Sub-Group 3) |
+| **Task** | Traffic flow and architecture: Internet → Web VM, Web VM → App VM, App VM → DB VM |
+| **Author** | Joshua Ojegbile |
+| **Status** | Proposed design. Not yet tested on Azure (see Section 8). |
 
 ---
 
 ## 1. Purpose
 
-This document describes how traffic moves through the RouteWell three-tier network. For each permitted path it states:
+This document explains **who is allowed to talk to whom** in the RouteWell network, and **how** each conversation happens.
 
-- which machine **initiates** the connection
-- the destination IP address and port
-- which **NSG** evaluates the traffic, and in which direction
-- how the reply gets back
-- what breaks if the path is missing
+It covers:
 
-It also documents the one path that must be **blocked**, Web VM → DB VM, because that is the segmentation problem RouteWell asked us to solve. A contractor's device on a flat network could reach the database.
+- the three conversations that **must work**;
+- the one conversation that **must be blocked**;
+- how we will **prove** all of this after deployment.
 
-All addresses, NSG names, ports and priorities in this document come from the merged Section 2.4 diagram components:
-
-- `vm-placement.drawio`
-- `nsg-security-design.drawio`
-- the VNet and subnet layout diagram
-
-No new values are introduced here.
+**Why this matters:** RouteWell almost leaked customer data because every computer was on one big network and could reach everything else. This design fixes that.
 
 ---
 
-## 2. Architecture reference
+## 2. The three computers
 
-| Tier | Subnet | Planned VM private IP | Public IP | Service port | Subnet NSG |
+RouteWell's system runs on three Linux virtual machines (VMs). Each one has one job.
+
+| Computer | Job | Subnet | Private address | Door (port) | Security guard (NSG) |
 |---|---|---|---|---|---|
-| Web | `10.10.0.0/27` | `10.10.0.4` | Standard SKU public IP on the Web VM NIC | TCP 80 (HTTP) | `nsg-web` |
-| Application | `10.10.0.64/26` | `10.10.0.68` | None | TCP 3000 | `nsg-app` |
-| Database | `10.10.0.32/28` | `10.10.0.36` | None | TCP 5432 (PostgreSQL) | `nsg-db` |
+| **Web VM** | Shows the website to customers | `10.10.0.0/27` | `10.10.0.4` | 80 (HTTP) | `nsg-web` |
+| **App VM** | Does the work, e.g. finds a delivery | `10.10.0.64/26` | `10.10.0.68` | 3000 | `nsg-app` |
+| **DB VM** | Stores the sensitive data (PostgreSQL) | `10.10.0.32/28` | `10.10.0.36` | 5432 | `nsg-db` |
 
-- **VNet:** `10.10.0.0/16`
-- **First VM in each subnet:** each planned VM IP is the first address Azure can assign in its subnet. Azure reserves the first four addresses and the last address of every subnet, so `.4`, `.68` and `.36` are the first assignable addresses.
-- **Unallocated block:** `10.10.0.48 – 10.10.0.63` is not part of any subnet and carries no traffic.
+- All three are inside one Azure network (VNet): `10.10.0.0/16`.
+- Only the **Web VM** has a **public address** (an Azure Standard Public IP), so only it can be reached from the internet.
+- The **App VM** and **DB VM** have **no public address**. Nobody on the internet can find them.
+- These values come from the team's merged Section 2.4 diagrams. Nothing new is invented here.
+
+### Simple picture: an office building
+
+| Computer | Like… | Who may enter |
+|---|---|---|
+| Web VM | The **reception desk** | Anyone from outside |
+| App VM | The **back office** | Only reception |
+| DB VM | The **safe room** | Only the back office |
+
+Each room has a **security guard at the door**. In Azure, the guard is a **Network Security Group (NSG)**. The guard checks every visitor against a list of rules and decides **allow** or **deny**.
 
 ```mermaid
 flowchart LR
-    U(["Internet users<br/>(customers / dispatch staff)"])
-    PIP["Standard Public IP<br/>(on Web VM NIC)"]
+    U(["Customers on the internet"])
+    PIP["Public IP<br/>(Web VM only)"]
 
     subgraph VNET["Azure VNet 10.10.0.0/16"]
         subgraph WEB["Web subnet 10.10.0.0/27 · nsg-web"]
-            W["Web VM<br/>10.10.0.4<br/>listens TCP 80"]
+            W["Web VM<br/>10.10.0.4<br/>door 80"]
         end
         subgraph APP["App subnet 10.10.0.64/26 · nsg-app"]
-            A["App VM<br/>10.10.0.68<br/>listens TCP 3000"]
+            A["App VM<br/>10.10.0.68<br/>door 3000"]
         end
         subgraph DB["DB subnet 10.10.0.32/28 · nsg-db"]
-            D["DB VM<br/>10.10.0.36<br/>PostgreSQL TCP 5432"]
+            D["DB VM<br/>10.10.0.36<br/>door 5432"]
         end
     end
 
-    U -- "① TCP 80 (allow)" --> PIP --> W
-    W -- "② TCP 3000 (allow)" --> A
-    A -- "③ TCP 5432 (allow)" --> D
-    W -. "✕ TCP 5432 (deny, priority 200)" .-> D
+    U -- "① door 80 — ALLOW" --> PIP --> W
+    W -- "② door 3000 — ALLOW" --> A
+    A -- "③ door 5432 — ALLOW" --> D
+    W -. "✕ door 5432 — DENY (rule 200)" .-> D
 ```
 
-The arrows point in the direction the connection is **initiated**. Replies flow back along the same connection and need no arrow of their own (see Section 3.3).
+Each arrow points from the computer that **starts** the conversation to the one that **answers**.
 
 ---
 
-## 3. Concepts used in this document
+## 3. Five basic ideas
 
-### 3.1 Initiator and responder
+You only need these five ideas to understand the rest of the document.
 
-Every TCP connection has a client, which sends the first packet (`SYN`), and a server, which listens on a known port. In RouteWell:
+**1. Doors (ports).**
+One computer can run many programs. The **address** gets a message to the right computer, and the **port** gets it to the right program. For example, the database listens at door 5432.
 
-| Connection | Client (initiator) | Server (listener) |
+**2. Two guards check each message.**
+When a message goes from one room to another, it passes **two guards**: the guard of the room it **leaves** (outbound check) and the guard of the room it **enters** (inbound check). Both must say yes.
+
+**3. Guards read rules from the lowest number up.**
+Rule 100 is checked before rule 200, and the **first rule that matches wins**. In this design:
+
+| Rule number | Meaning |
+|---|---|
+| **100** | Specific "allow" rules, e.g. "let the App VM into the database" |
+| **200** | "Block" rules, e.g. "do not let the Web VM into the database" |
+
+**4. Azure allows everything inside the network by default.**
+Every guard starts with built-in Azure rules:
+
+| Built-in rule | Number | What it does |
 |---|---|---|
-| ① | Internet user | Web VM on port 80 |
-| ② | Web VM | App VM on port 3000 |
-| ③ | App VM | DB VM on port 5432 |
+| `AllowVnetInBound` | 65000 | Lets in **anyone from inside the network** |
+| `AllowAzureLoadBalancerInBound` | 65001 | Lets in Azure's own health checks |
+| `DenyAllInBound` | 65500 | Blocks everything else coming in, e.g. strangers from the internet |
+| `AllowVnetOutBound` | 65000 | Lets a computer send to anyone inside the network |
+| `AllowInternetOutBound` | 65001 | Lets a computer send to the internet |
+| `DenyAllOutBound` | 65500 | Blocks everything else going out |
 
-The client uses a temporary **source port**, chosen by the operating system (on Linux, by default in the range 32768–60999). The **destination port** is the service port. NSG rules therefore filter on the destination port and leave the source port as `*`.
+> **Key point:** putting computers in separate subnets does **not** keep them apart. Without our own rules, rule 65000 would let the Web VM reach the database. **Only our rules (100 and 200) create the separation.**
 
-The direction of initiation never reverses. For example, the DB VM never opens connections to the App VM, and the App VM never opens connections to the Web VM.
-
-### 3.2 How NSGs see each connection
-
-Every NSG in this design is attached to a **subnet**. When traffic crosses from one subnet to another, two NSGs are involved:
-
-- the **source** subnet's NSG checks the traffic as **outbound**
-- the **destination** subnet's NSG checks the traffic as **inbound**
-
-Both must allow it. Rules are evaluated in priority order, with lower numbers first, and evaluation stops at the first rule that matches.
-
-Azure adds default rules to every NSG. These defaults affect every path in this design:
-
-| Default rule | Priority | Direction | Effect on RouteWell |
-|---|---|---|---|
-| `AllowVnetInBound` | 65000 | Inbound | Allows **all** traffic from anywhere in the VNet. On its own, this would let the Web VM reach the DB VM. |
-| `AllowAzureLoadBalancerInBound` | 65001 | Inbound | Allows Azure platform health probes. |
-| `DenyAllInBound` | 65500 | Inbound | Drops anything not matched above, including unsolicited Internet traffic. |
-| `AllowVnetOutBound` | 65000 | Outbound | Lets VMs send traffic to any address in the VNet. |
-| `AllowInternetOutBound` | 65001 | Outbound | Lets VMs send traffic to the Internet. |
-| `DenyAllOutBound` | 65500 | Outbound | Drops anything not matched above. |
-
-**Why this matters:** placing the tiers in separate subnets does not isolate them. Azure's built-in VNet routing delivers packets between all subnets of `10.10.0.0/16`, and `AllowVnetInBound` accepts them. Isolation exists only because the design adds explicit rules numbered below 65000:
-
-- **Priority 100:** specific allow rules
-- **Priority 200:** deny rules
-
-These are the priority bands shown in the merged NSG security diagram.
-
-### 3.3 Stateful filtering (return traffic)
-
-Azure NSGs are **stateful**. Once an NSG allows the first packet of a connection, it automatically allows the reply packets of that same connection. That is why:
-
-- the DB VM's replies to the App VM need no "DB → App" allow rule;
-- a missing "App → Web" rule does not break the Web VM's requests. Replies travel back on the connection the Web VM opened.
+**5. Replies are automatic.**
+If a guard lets a question in, the **answer is allowed back out** automatically. We never need a rule for replies. This is called **stateful** filtering.
 
 ---
 
-## 4. Permitted traffic paths
+## 4. The three allowed conversations
 
-### ① Internet → Web VM (TCP 80)
+### ① Customer → Web VM (door 80)
 
-| Field | Value |
+| | |
 |---|---|
-| Initiator | Internet user's browser (any public IP address) |
-| Destination | Standard public IP of the Web VM → private IP `10.10.0.4` |
-| Protocol / port | TCP 80 (HTTP) |
-| NSG checks | `nsg-web` **inbound** |
-| Rule required | Allow · Source: `Internet` · Destination: Web subnet `10.10.0.0/27` (or `10.10.0.4`) · TCP · Destination port 80 · Priority 100 |
+| **Who starts it** | A customer's web browser on the internet |
+| **Where it goes** | The Web VM's public address, which Azure passes to `10.10.0.4` |
+| **Door** | 80 (HTTP) |
+| **Guard that checks it** | `nsg-web` (incoming) |
+| **Rule needed** | Rule 100: **allow** from `Internet` to the Web subnet on door 80 |
 
-**Step by step:**
+**What happens, step by step**
 
-1. The user's browser sends a TCP `SYN` to the Web VM's public IP on port 80.
-2. The public IP is associated with the Web VM's NIC, so Azure translates the destination to the VM's private address, `10.10.0.4`. The VM's operating system never holds the public IP itself.
-3. `nsg-web` evaluates the packet as inbound traffic to `10.10.0.4:80` from source `Internet`. The priority-100 allow rule matches, so the packet is delivered.
-4. The web server on the Web VM, listening on port 80, accepts the connection and answers.
-5. The reply returns through the same public IP. No extra rule is needed (Section 3.3).
+1. The customer opens the RouteWell website.
+2. The request arrives at the Web VM's public address on door 80.
+3. Azure passes it to the Web VM's private address, `10.10.0.4`. The public address belongs to the VM's network card in Azure; the VM itself only knows its private address.
+4. The guard `nsg-web` sees "door 80 from the internet", matches rule 100, and lets it in.
+5. The web server sends the page back. The reply is allowed automatically.
 
-**Why this path is needed:** it is the only way customers reach RouteWell's dispatch website.
+**Why we need it:** it is the only way customers can reach the website.
 
-**What breaks without it:** a Standard SKU public IP is closed to inbound traffic by default, so traffic falls through to `DenyAllInBound` (65500). The website is unreachable from the Internet and the browser connection times out.
+**If this rule is missing:** an Azure Standard Public IP is closed by default, so the request hits `DenyAllInBound` and the website cannot be reached.
 
-**What this path does *not* open:** the App VM and DB VM have no public IP addresses. No Internet address can reach them, whatever the NSG rules say. Only port 80 is allowed through `nsg-web` from the Internet. All other ports reaching the Web VM's public IP hit `DenyAllInBound`.
+**What stays closed:** only door 80 is open from the internet. Every other door is blocked, and the App VM and DB VM cannot be reached from the internet at all.
 
 ---
 
-### ② Web VM → App VM (TCP 3000)
+### ② Web VM → App VM (door 3000)
 
-| Field | Value |
+| | |
 |---|---|
-| Initiator | Web VM `10.10.0.4` |
-| Destination | App VM `10.10.0.68` |
-| Protocol / port | TCP 3000 |
-| NSG checks | `nsg-web` **outbound**, then `nsg-app` **inbound** |
-| Rule required | `nsg-app` inbound · Allow · Source: `10.10.0.0/27` · Destination: `10.10.0.64/26` (or `10.10.0.68`) · TCP · Destination port 3000 · Priority 100 |
+| **Who starts it** | Web VM `10.10.0.4` |
+| **Where it goes** | App VM `10.10.0.68` |
+| **Door** | 3000 |
+| **Guards that check it** | `nsg-web` (outgoing), then `nsg-app` (incoming) |
+| **Rule needed** | On `nsg-app`, rule 100: **allow** from the Web subnet `10.10.0.0/27` on door 3000 |
 
-**Step by step:**
+**What happens, step by step**
 
-1. The Web VM receives a user request that needs business logic. In the brief's example, a customer asks for the status of delivery #4821.
-2. The Web VM opens a TCP connection from a temporary source port to `10.10.0.68:3000`.
-3. Azure's built-in VNet route for `10.10.0.0/16` delivers the packet directly to the App subnet. No gateway or extra routing resource is involved.
-4. `nsg-web` outbound: the default `AllowVnetOutBound` (65000) allows it, because the destination is inside the VNet.
-5. `nsg-app` inbound: the priority-100 allow rule matches source `10.10.0.0/27`, port 3000. The packet is delivered.
-6. The application service answers. The reply returns on the same connection (stateful).
+1. A customer asks: *"What is the status of delivery #4821?"*
+2. The Web VM cannot answer by itself, so it asks the App VM on door 3000.
+3. Azure's network carries the message straight to the App subnet. No extra router is needed.
+4. `nsg-web` lets it out (built-in rule 65000 allows sending inside the network).
+5. `nsg-app` sees "from the Web subnet, door 3000", matches rule 100, and lets it in.
+6. The App VM sends its answer back. The reply is allowed automatically.
 
-**Why this path is needed:** the web tier only presents pages. The business logic, such as looking up a delivery, runs on the application tier.
+**Why we need it:** the website only shows pages. The real work happens on the App VM.
 
-**What breaks without it:** with the broad priority-200 intra-VNet deny proposed for `nsg-app` in the integrated architecture, the traffic is dropped. The website loads, but any request that needs data fails, and the Web VM's connection to port 3000 times out. (Without that deny, `AllowVnetInBound` would still admit the traffic. It would also admit *every* other VNet source, which is why the specific allow and the broad deny are designed as a pair.)
+**If this rule is missing:** with the "block others" rule 200 that the team has proposed for `nsg-app`, the request is blocked. The website opens, but anything that needs data fails.
 
-**Why the source is restricted to `10.10.0.0/27`:** only the web tier should call the application. The DB subnet and any future subnet are not included, so they cannot reach port 3000.
+**Why only the Web subnet:** only the website should talk to the app. Other subnets, such as the database, must not be able to call it.
 
 ---
 
-### ③ App VM → DB VM (TCP 5432)
+### ③ App VM → DB VM (door 5432)
 
-| Field | Value |
+| | |
 |---|---|
-| Initiator | App VM `10.10.0.68` |
-| Destination | DB VM `10.10.0.36` |
-| Protocol / port | TCP 5432 (PostgreSQL) |
-| NSG checks | `nsg-app` **outbound**, then `nsg-db` **inbound** |
-| Rule required | `nsg-db` inbound · Allow · Source: `10.10.0.64/26` · Destination: `10.10.0.32/28` (or `10.10.0.36`) · TCP · Destination port 5432 · Priority 100 |
+| **Who starts it** | App VM `10.10.0.68` |
+| **Where it goes** | DB VM `10.10.0.36` |
+| **Door** | 5432 (PostgreSQL) |
+| **Guards that check it** | `nsg-app` (outgoing), then `nsg-db` (incoming) |
+| **Rule needed** | On `nsg-db`, rule 100: **allow** from the App subnet `10.10.0.64/26` on door 5432 |
 
-**Step by step:**
+**What happens, step by step**
 
-1. To answer the request for delivery #4821, the App VM needs to query the database.
-2. The App VM opens a TCP connection from a temporary source port to `10.10.0.36:5432`.
-3. The built-in VNet route delivers the packet to the DB subnet.
-4. `nsg-app` outbound: the default `AllowVnetOutBound` allows it.
-5. `nsg-db` inbound: the priority-100 allow rule matches source `10.10.0.64/26`, port 5432. The packet is delivered.
-6. PostgreSQL returns the query result on the same connection. The App VM builds the response and returns it to the Web VM over connection ②, and the Web VM returns it to the user over connection ①.
+1. To find delivery #4821, the App VM must look in the database.
+2. The App VM asks the DB VM on door 5432.
+3. Azure's network carries the message to the DB subnet.
+4. `nsg-app` lets it out (built-in rule 65000).
+5. `nsg-db` sees "from the App subnet, door 5432", matches rule 100, and lets it in.
+6. The database sends the result back. The App VM passes the answer to the Web VM, and the Web VM shows it to the customer.
 
-**Why this path is needed:** the database holds RouteWell's driver information, customer records, delivery history and dispatch information. The application tier is the only tier that should read or write them.
+**Why we need it:** the database holds driver details, customer records, delivery history and dispatch information. Only the App VM should read or change it.
 
-**What breaks without it:** if `nsg-db` denies intra-VNet traffic at priority 200, as the integrated architecture proposes, the App VM's traffic is dropped. The application cannot read or write data, and every data-backed page fails.
+**If this rule is missing:** with a "block" rule 200 on `nsg-db` covering the App subnet, the App VM cannot reach the data and every data page fails.
 
-**Why the source is the whole App subnet (`/26`):** the app tier is planned to grow from 20 to 40 hosts. Allowing the subnet means new app VMs can reach the database without an NSG change, while every other subnet stays blocked.
+**Why the whole App subnet:** the app tier will grow from 20 to 40 computers. Allowing the whole App subnet means new app computers work without changing the rule, while every other subnet stays blocked.
 
 ---
 
-## 5. End-to-end request flow
+## 5. One full customer request
 
-One customer request, "What is the status of delivery #4821?", uses all three permitted paths in sequence:
+This shows a single request using all three conversations, one after another:
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant U as Internet user
+    participant U as Customer
     participant W as Web VM 10.10.0.4
     participant A as App VM 10.10.0.68
     participant D as DB VM 10.10.0.36
 
-    U->>W: HTTP request to public IP, TCP 80 (nsg-web inbound: allow, priority 100)
-    W->>A: API request, TCP 3000 (nsg-app inbound: allow, priority 100)
-    A->>D: SQL query, TCP 5432 (nsg-db inbound: allow, priority 100)
-    D-->>A: Query result (stateful reply)
-    A-->>W: API response (stateful reply)
-    W-->>U: Web page with delivery status (stateful reply)
+    U->>W: Open website, door 80 (nsg-web allows, rule 100)
+    W->>A: Ask about delivery 4821, door 3000 (nsg-app allows, rule 100)
+    A->>D: Look up delivery 4821, door 5432 (nsg-db allows, rule 100)
+    D-->>A: Delivery details (automatic reply)
+    A-->>W: Answer (automatic reply)
+    W-->>U: Page showing delivery status (automatic reply)
 ```
 
-At no point does the user's traffic touch the App VM or DB VM directly. Each tier talks only to the next one.
+The customer **never** talks to the App VM or the DB VM directly. Each computer only talks to the next one in line.
 
 ---
 
-## 6. Denied traffic paths
+## 6. The blocked conversation
 
-### ✕ Web VM → DB VM (TCP 5432): must be blocked
+### ✕ Web VM → DB VM (door 5432): must never work
 
-| Field | Value |
+| | |
 |---|---|
-| Initiator | Web VM `10.10.0.4` |
-| Destination | DB VM `10.10.0.36` |
-| Protocol / port | TCP 5432 |
-| NSG checks | `nsg-web` outbound (allowed by `AllowVnetOutBound`), then `nsg-db` **inbound** |
-| Result | **Denied** by the priority-200 deny rule on `nsg-db` |
+| **Who tries** | Web VM `10.10.0.4` |
+| **Where it tries to go** | DB VM `10.10.0.36`, door 5432 |
+| **Result** | **Blocked** by rule 200 on `nsg-db` |
 
-**What happens:**
+**What happens, step by step**
 
-1. The Web VM sends a `SYN` to `10.10.0.36:5432`.
-2. VNet routing delivers it to the DB subnet. Routing does not block anything.
-3. `nsg-db` inbound evaluates the rules in priority order:
-   - **100**, allow from `10.10.0.64/26`: no match, because the source `10.10.0.4` is in the Web subnet.
-   - **200**, deny: **match**. The packet is dropped silently.
-   - **65000**, `AllowVnetInBound`, is never reached.
-4. The Web VM gets no reply, and the connection attempt **times out**.
+1. The Web VM tries to reach the database on door 5432.
+2. Azure's network carries the message to the DB subnet. The network itself does not block anything.
+3. The guard `nsg-db` reads its rules in order:
+   - **Rule 100** (allow the App subnet): no match, because the message comes from the Web subnet.
+   - **Rule 200** (block): **match**. The message is thrown away without any reply.
+   - **Rule 65000** (allow everyone inside): never reached.
+4. The Web VM hears nothing back and the attempt **times out**.
 
-**Why the priority-200 deny is essential:** without it, the packet would fall through to `AllowVnetInBound` (65000) and be **allowed**, because the Web VM is inside the VNet. The Web VM would reach the database directly. That is exactly the flat-network risk RouteWell asked us to remove. If the Web VM is ever compromised, this rule stops the attacker from going straight to customer records.
+**Why rule 200 is so important:** without it, the message would reach rule 65000 and be **allowed**, and the Web VM could go straight to customer data. This is exactly the problem RouteWell asked us to fix. If a hacker ever takes over the Web VM, this rule stops them from reaching the database.
 
-**Why priority 100 must stay below 200:** the App → DB allow (100) is evaluated before the deny (200). If the numbers were reversed, a broad deny would match the App VM's traffic first and break path ③.
+**Why the numbers must be 100 then 200:** the "allow App" rule must be read **before** the "block" rule. If the numbers were swapped, the block could catch the App VM too and break conversation ③.
 
-**Expected test result:** a **timeout**, not "connection refused". A refusal would mean the packet reached the DB VM and was only rejected because nothing was listening, which would show that the NSG is not doing its job.
+**What a correct test looks like:** the attempt should **time out** (silence). If it says **"connection refused"**, the message reached the database computer, which means the guard is **not** working.
 
-### Other paths that must not work
+### Other conversations that must not work
 
-| Initiator → Destination | Why it fails |
+| Who tries → Where | Why it fails |
 |---|---|
-| Internet → App VM / DB VM | They have no public IP, so no Internet route to them exists. |
-| Internet → Web VM on any port other than 80 | No allow rule, so `DenyAllInBound` (65500) drops it. |
-| DB VM → App VM / Web VM (new connections) | Not required by the design: the DB tier only answers connections. It is blocked only if the broad priority-200 intra-VNet deny rules (proposed in the integrated architecture, to be confirmed in Section 2.2) are applied to `nsg-app` and `nsg-web`. |
-| App VM → Web VM (new connections) | Not required by the design. The App VM only replies on connections that the Web VM opened. It is blocked only if the same broad deny is applied to `nsg-web`. |
+| Internet → App VM or DB VM | They have no public address, so there is no way in from the internet. |
+| Internet → Web VM on any door except 80 | No rule allows it, so `DenyAllInBound` (65500) blocks it. |
+| DB VM → App VM or Web VM (starting a new conversation) | The database only answers; it never starts conversations. This is blocked only if the "block others" rule 200 proposed for `nsg-app` and `nsg-web` is approved by Section 2.2. |
+| App VM → Web VM (starting a new conversation) | Not needed. The App VM only replies to the Web VM. Blocked only if the same rule 200 is applied to `nsg-web`. |
 
 ---
 
-## 7. Summary traffic matrix
+## 7. Summary table
 
-| # | Source | Destination | Protocol / port | Decision | Enforced by |
+| # | From | To | Door | Decision | Who enforces it |
 |---|---|---|---|---|---|
-| ① | Internet | Web VM `10.10.0.4` (via public IP) | TCP 80 | **Allow** | `nsg-web` inbound, priority 100 |
-| ② | Web `10.10.0.0/27` | App VM `10.10.0.68` | TCP 3000 | **Allow** | `nsg-app` inbound, priority 100 |
-| ③ | App `10.10.0.64/26` | DB VM `10.10.0.36` | TCP 5432 | **Allow** | `nsg-db` inbound, priority 100 |
-| ✕ | Web `10.10.0.0/27` | DB VM `10.10.0.36` | TCP 5432 | **Deny** | `nsg-db` inbound, priority 200 |
-| ✕ | Internet | App VM / DB VM | Any | **Deny** | No public IP |
-| — | Any reply on an allowed connection | Initiator | — | **Allow** | Stateful NSG |
+| ① | Internet | Web VM `10.10.0.4` (via public IP) | 80 | **Allow** | `nsg-web`, rule 100 |
+| ② | Web subnet `10.10.0.0/27` | App VM `10.10.0.68` | 3000 | **Allow** | `nsg-app`, rule 100 |
+| ③ | App subnet `10.10.0.64/26` | DB VM `10.10.0.36` | 5432 | **Allow** | `nsg-db`, rule 100 |
+| ✕ | Web subnet `10.10.0.0/27` | DB VM `10.10.0.36` | 5432 | **Deny** | `nsg-db`, rule 200 |
+| ✕ | Internet | App VM or DB VM | Any | **Deny** | No public address |
+| — | Any reply to an allowed request | The sender | — | **Allow** | Automatic (stateful) |
 
 ---
 
-## 8. Verification plan (to run after deployment)
+## 8. How we will prove it (after deployment)
 
-These tests have **not been run yet**. The group has no Azure deployment at this stage. They show how each path in this document will be proven in Week 3, and the results must come from the real deployment.
+> **These tests have not been run yet.** There is no Azure deployment at this stage. The real results and screenshots must come from the live system in Week 3.
 
-| Path | Run from | Command (example) | Expected result |
+| Check | Run from | Command | We expect |
 |---|---|---|---|
-| ① | Any Internet machine | `curl -I http://<web-public-ip>` | HTTP response from the web server |
-| ② | Web VM | `nc -zv 10.10.0.68 3000` | `succeeded` |
-| ③ | App VM | `nc -zv 10.10.0.36 5432` | `succeeded` |
-| ✕ | Web VM | `nc -zv -w 5 10.10.0.36 5432` | Timeout (no `succeeded`, no `refused`) |
-| ✕ | Any Internet machine | Attempt to reach App/DB | No public IP exists to target |
+| ① Website works | Any laptop | `curl -I http://<web-public-ip>` | A reply from the web server |
+| ② Web reaches App | Web VM | `nc -zv 10.10.0.68 3000` | `succeeded` |
+| ③ App reaches DB | App VM | `nc -zv 10.10.0.36 5432` | `succeeded` |
+| ✕ Web cannot reach DB | Web VM | `nc -zv -w 5 10.10.0.36 5432` | **Timeout** (not "succeeded", not "refused") |
+| ✕ Internet cannot reach App/DB | Any laptop | Try to connect | Fails: they have no public address |
 
-To prove which NSG rule made each decision, use Azure Network Watcher IP flow verify. For example:
+To show **which rule** made each decision, we will use Azure Network Watcher's **IP flow verify**:
 
 ```bash
 az network watcher test-ip-flow \
@@ -300,24 +290,41 @@ az network watcher test-ip-flow \
   --local 10.10.0.36:5432 --remote 10.10.0.4:50000
 ```
 
-The expected output for this example is `Access: Deny`, naming the priority-200 rule on `nsg-db`. Replacing the remote address with `10.10.0.68:50000` should return `Access: Allow` with the priority-100 rule.
+- From the **Web VM** (`10.10.0.4`): we expect **Deny**, by rule 200 on `nsg-db`.
+- From the **App VM** (`10.10.0.68`): we expect **Allow**, by rule 100 on `nsg-db`.
 
 ---
 
-## 9. Dependencies and items owned by other sections
+## 9. Things other teams must confirm
 
-The traffic flows above work only if these conditions hold. They are recorded here so they are not missed. They are **not** decided in this document:
+This design only works if the following points are handled. They are **not** decided in this document.
 
-- **Exact NSG rule definitions (Section 2.2):** rule names, and the precise scope of each priority-200 deny, are finalised in the NSG worksheet. The deny can cover the Web subnet only, or all VNet traffic as the integrated architecture proposes. The merged NSG diagram fixes only the Web → DB deny on `nsg-db`. The broad intra-VNet denies on `nsg-app` and `nsg-web` are still a proposal. This document's minimum requirement is that the priority-200 deny on `nsg-db` blocks Web → DB on TCP 5432, and that the priority-100 allow rules are as stated.
-- **Services must listen on the private interface:** the App VM's service must listen on `10.10.0.68` (or `0.0.0.0`) port 3000, not only on `127.0.0.1`. PostgreSQL must be configured to accept connections from the App subnet. If not, paths ② and ③ fail with "connection refused" even when the NSGs are correct.
-- **Paths not covered here:** administrative access (SSH), DNS, OS update traffic and Azure platform traffic are not part of the three application paths. They must be designed and checked before deployment, especially before any restrictive outbound rule is added.
-- **HTTP vs HTTPS:** the project uses HTTP on TCP 80 for the demonstration. Real customer data would require HTTPS/TLS (TCP 443).
+| Item | Owner | What is needed |
+|---|---|---|
+| Final NSG rules | Section 2.2 (NSG) | Confirm rule names and exactly what each rule 200 blocks. The merged NSG diagram only fixes the **Web → DB block** on `nsg-db`. The wider "block others" rules on `nsg-app` and `nsg-web` are still a proposal. |
+| Programs must listen on the right address | Deployment team | The App program must accept connections on `10.10.0.68` (or `0.0.0.0`), not only `127.0.0.1`. PostgreSQL must accept connections from the App subnet. Otherwise ② and ③ fail with "connection refused", even if the NSGs are correct. |
+| Admin login, DNS, software updates | Deployment team / Section 2.2 | These are not part of the three customer conversations, but they must be planned before any extra outgoing blocks are added. |
+| HTTPS | Future work | We use HTTP (door 80) for the demo. Real customer data would need HTTPS (door 443). |
 
-## 10. Consistency note
+---
 
-This document uses the addressing in the merged Section 2.4 diagrams: Web `10.10.0.0/27`, App `10.10.0.64/26`, DB `10.10.0.32/28`. Two files on the Section 2.1 branch currently disagree with it:
+## 10. Note on addresses
 
-- `cidr/cidr-plan.md` lists App as `10.10.0.32/26` and DB as `10.10.0.64/28`. Its assignable-IP columns match the diagrams, so the two CIDR values appear to be swapped. `10.10.0.32/26` is also not a valid subnet boundary.
+This document uses the addresses in the team's **merged Section 2.4 diagrams**:
+
+- Web `10.10.0.0/27`
+- App `10.10.0.64/26`
+- DB `10.10.0.32/28`
+
+Two files on the Section 2.1 (CIDR) branch currently disagree with these:
+
+- `cidr/cidr-plan.md` lists App as `10.10.0.32/26` and DB as `10.10.0.64/28`. These look swapped, and `10.10.0.32/26` is not a valid subnet start.
 - `cidr/calculations.md` uses a different layout (`10.10.0.0/27`, `10.10.1.0/26`, `10.10.2.0/28`).
 
-Section 2.1 should confirm the final plan. If it changes, the IP addresses in this document must be updated to match.
+If Section 2.1 chooses different addresses, the addresses in this document must be updated to match.
+
+---
+
+## In one sentence
+
+> **Customers can only reach the website, the website can only reach the app, and only the app can reach the database — and NSG rules make this happen, because Azure lets everything inside the network talk by default.**
