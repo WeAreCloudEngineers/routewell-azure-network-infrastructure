@@ -156,9 +156,11 @@ The design follows the principle of least privilege: only necessary traffic shou
 
 \## 2. Network Security Group Rules
 
+\### Proposed Network Security Group (NSG) Rules
 
 
-The proposed security rules are:
+
+The following rules represent the proposed security policy for the RouteWell network. They are subject to confirmation of the public access mechanism, subnet structure, and service ports by SG2 and SG3.
 
 
 
@@ -166,21 +168,37 @@ The proposed security rules are:
 
 |---|---|---|---|---|---|
 
-| 100 | Inbound | Internet | Web subnet | TCP 443 | Allow |
+| 100 | Inbound | Application Gateway subnet (if selected) | Web subnet | Approved backend port (TBC) | Allow |
 
-| 110 | Inbound | Internet | Web subnet | TCP 80 | Allow, if required for HTTPS redirection |
+| 110 | Inbound | Internet | Web subnet | Any | Deny direct public access |
 
-| 120 | Inbound | Trusted admin IP | Web VM | TCP 22 | Allow, only if direct SSH is approved |
+| 120 | Inbound | Trusted admin IP or Azure Bastion | Approved management target | Approved management port (TBC) | Allow, subject to approval |
 
 | 100 | Inbound | Web subnet | Application subnet | Application port (TBC) | Allow |
 
-| 200 | Inbound | VirtualNetwork | Application subnet | Any | Deny |
-
 | 100 | Inbound | Application subnet | Database subnet | Database port (TBC) | Allow |
+
+| 200 | Inbound | VirtualNetwork | Application subnet | Any | Deny |
 
 | 200 | Inbound | VirtualNetwork | Database subnet | Any | Deny |
 
 
+
+\*\*Additional considerations:\*\*
+
+
+
+\- If Application Gateway WAF\_v2 is not selected, the public access rules must be revised to match the approved alternative.
+
+\- HTTP port 80 should only be permitted where required for an approved HTTPS redirection design.
+
+\- SSH (TCP 22) must not be exposed to unrestricted Internet access.
+
+\- Application and Database VMs should not have public IP addresses.
+
+\- NSG priorities, source ranges, destination ranges, and service ports must be validated against the final network design.
+
+\- Azure NSGs include default rules. The proposed deny rules must be checked against those defaults and the intended traffic flows before deployment.
 
 \*\*Important:\*\* Application and Database ports must be confirmed with the development team before implementation. For example, TCP 8080 may be used by an application, while TCP 5432 is commonly used by PostgreSQL. These are examples, not confirmed project requirements.
 
