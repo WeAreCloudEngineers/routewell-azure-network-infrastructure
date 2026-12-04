@@ -6,7 +6,8 @@
 | **Phase** | Phase 0, Section 2.3 — Public Access Mechanism (Sub-Group 3) |
 | **Task** | Traffic flow and architecture: Internet → Web VM, Web VM → App VM, App VM → DB VM |
 | **Author** | Joshua Ojegbile |
-| **Status** | Proposed design. Not yet tested on Azure (see Section 8). |
+| **Status** | Proposed design. Not yet tested on Azure (see Section 8). Some "block" rules still need to be confirmed by Section 2.2 (see Section 9). |
+| **Formats** | This Markdown file is the **main copy**. `traffic-flow.pdf` is made from it. Whenever this file changes, the PDF must be made again so that both say the same thing. |
 
 ---
 
@@ -137,7 +138,9 @@ If a guard lets a question in, the **answer is allowed back out** automatically.
 
 **If this rule is missing:** an Azure Standard Public IP is closed by default, so the request hits `DenyAllInBound` and the website cannot be reached.
 
-**What stays closed:** only door 80 is open from the internet. Every other door is blocked, and the App VM and DB VM cannot be reached from the internet at all.
+**What stays closed:** only door 80 is open from the internet. Every other door is blocked, and the App VM and DB VM cannot be reached from the internet at all. Section 8.3 explains how we will check this.
+
+> **Demo safety rule:** door 80 (HTTP) sends everything as **plain text**. Anyone between the customer and the Web VM could read it. So the demo must use **made-up test data only**. It must **never** send real customer data, driver details, passwords, login details, API keys or any other private information. The demo database must also hold test data only. Real data must wait for HTTPS (door 443), which encrypts (scrambles) every message.
 
 ---
 
@@ -164,7 +167,7 @@ If a guard lets a question in, the **answer is allowed back out** automatically.
 
 **If this rule is missing:** with the "block others" rule 200 that the team has proposed for `nsg-app`, the request is blocked. The website opens, but anything that needs data fails.
 
-**Why only the Web subnet:** only the website should talk to the app. Other subnets, such as the database, must not be able to call it.
+**Why only the Web subnet:** only the website should talk to the app. Other subnets, such as the database, must not be able to call it. **Note:** this is only fully true once Section 2.2 approves the "block others" rule 200 on `nsg-app`. Until then, Azure's built-in rule 65000 still lets the DB subnet in.
 
 ---
 
@@ -245,11 +248,13 @@ The customer **never** talks to the App VM or the DB VM directly. Each computer 
 
 **What a correct test looks like:** the attempt should **time out** (silence). If it says **"connection refused"**, the message reached the database computer, which means the guard is **not** working.
 
+**However, a timeout on its own does not prove that the guard blocked it.** A timeout only means no reply came back. Other things can cause that too, such as the DB VM being switched off. So we also use an Azure tool called **IP flow verify**, which tells us which rule made the decision. Section 8.2 explains this.
+
 ### Other conversations that must not work
 
 | Who tries → Where | Why it fails |
 |---|---|
-| Internet → App VM or DB VM | They have no public address, so there is no way in from the internet. |
+| Internet → App VM or DB VM | They have no public address, and nothing (such as a load balancer, or the Web VM itself) passes internet traffic on to them. Section 8.3 shows how we check this. |
 | Internet → Web VM on any door except 80 | No rule allows it, so `DenyAllInBound` (65500) blocks it. |
 | DB VM → App VM or Web VM (starting a new conversation) | The database only answers; it never starts conversations. This is blocked only if the "block others" rule 200 proposed for `nsg-app` and `nsg-web` is approved by Section 2.2. |
 | App VM → Web VM (starting a new conversation) | Not needed. The App VM only replies to the Web VM. Blocked only if the same rule 200 is applied to `nsg-web`. |
@@ -258,14 +263,17 @@ The customer **never** talks to the App VM or the DB VM directly. Each computer 
 
 ## 7. Summary table
 
-| # | From | To | Door | Decision | Who enforces it |
-|---|---|---|---|---|---|
-| ① | Internet | Web VM `10.10.0.4` (via public IP) | 80 | **Allow** | `nsg-web`, rule 100 |
-| ② | Web subnet `10.10.0.0/27` | App VM `10.10.0.68` | 3000 | **Allow** | `nsg-app`, rule 100 |
-| ③ | App subnet `10.10.0.64/26` | DB VM `10.10.0.36` | 5432 | **Allow** | `nsg-db`, rule 100 |
-| ✕ | Web subnet `10.10.0.0/27` | DB VM `10.10.0.36` | 5432 | **Deny** | `nsg-db`, rule 200 |
-| ✕ | Internet | App VM or DB VM | Any | **Deny** | No public address |
-| — | Any reply to an allowed request | The sender | — | **Allow** | Automatic (stateful) |
+| # | From | To | Door | Decision | Who enforces it | Status |
+|---|---|---|---|---|---|---|
+| ① | Internet | Web VM `10.10.0.4` (via public IP) | 80 | **Allow** | `nsg-web`, rule 100 | Agreed (team's 2.4 diagrams) |
+| ② | Web subnet `10.10.0.0/27` | App VM `10.10.0.68` | 3000 | **Allow** | `nsg-app`, rule 100 | Agreed (team's 2.4 diagrams) |
+| ③ | App subnet `10.10.0.64/26` | DB VM `10.10.0.36` | 5432 | **Allow** | `nsg-db`, rule 100 | Agreed (team's 2.4 diagrams) |
+| ✕ | Web subnet `10.10.0.0/27` | DB VM `10.10.0.36` | 5432 | **Deny** | `nsg-db`, rule 200 | Agreed (team's 2.4 NSG diagram) |
+| ✕ | Any other computer in the network | App VM / Web VM | Any | **Deny** | `nsg-app` / `nsg-web`, rule 200 | **Not yet agreed:** waiting for Section 2.2 |
+| ✕ | Internet | App VM or DB VM | Any | **Deny** | No public address, and nothing passes traffic on to them | To be checked after deployment (Section 8.3) |
+| — | Any reply to an allowed request | The sender | — | **Allow** | Automatic (stateful) | Built into Azure |
+
+Section 2.2 will decide the final rule names and exactly what each rule 200 blocks. Nothing in this table has been tested on Azure yet.
 
 ---
 
@@ -273,15 +281,46 @@ The customer **never** talks to the App VM or the DB VM directly. Each computer 
 
 > **These tests have not been run yet.** There is no Azure deployment at this stage. The real results and screenshots must come from the live system in Week 3.
 
+We will prove the design in two ways:
+
+1. **Try it:** send real test messages between the computers and see what happens (Section 8.1).
+2. **Ask Azure:** check Azure's own records to see which rule made each decision, and make sure there is no hidden way in (Sections 8.2 and 8.3).
+
+A check only **passes** when both ways give the same answer.
+
+### 8.1 Try it: connection tests
+
 | Check | Run from | Command | We expect |
 |---|---|---|---|
 | ① Website works | Any laptop | `curl -I http://<web-public-ip>` | A reply from the web server |
 | ② Web reaches App | Web VM | `nc -zv 10.10.0.68 3000` | `succeeded` |
 | ③ App reaches DB | App VM | `nc -zv 10.10.0.36 5432` | `succeeded` |
-| ✕ Web cannot reach DB | Web VM | `nc -zv -w 5 10.10.0.36 5432` | **Timeout** (not "succeeded", not "refused") |
-| ✕ Internet cannot reach App/DB | Any laptop | Try to connect | Fails: they have no public address |
+| ✕ Web cannot reach DB | Web VM | `nc -zv -w 5 10.10.0.36 5432` | **Timeout** (not "succeeded", not "refused"), confirmed by IP flow verify (Section 8.2) |
+| ✕ Internet cannot reach App/DB | Azure commands and any laptop | See Section 8.3 | No public address, and no other way in |
 
-To show **which rule** made each decision, we will use Azure Network Watcher's **IP flow verify**:
+**Do test ③ before the ✕ test.** Both tests use the same DB VM and the same door 5432. If test ③ works, we know the DB VM is switched on and the database is running. So if the Web VM's attempt then times out, we know the cause is not a broken database.
+
+### 8.2 Why a timeout is not enough on its own
+
+A timeout only tells us that **no reply came back**. It does not tell us **why**. There are several possible reasons:
+
+| Possible reason | What it means |
+|---|---|
+| The guard `nsg-db` blocked it | This is what we want to prove. |
+| The DB VM is switched off or still starting | Nobody was there to answer. |
+| A firewall inside the DB VM dropped it | The VM's own firewall software (for example `ufw`) blocked it, not the NSG. |
+| The address was typed wrong | The message went to the wrong place. |
+
+So a timeout alone could be the right result for the wrong reason. To be sure, we also ask Azure.
+
+**Ask Azure which rule decided: IP flow verify**
+
+Azure Network Watcher has a tool called **IP flow verify**. We describe a message to it (from where, to where, and which door), and it tells us:
+
+- whether the message would be **allowed** or **denied**; and
+- **the name of the rule** that made the decision.
+
+For example, to ask *"Would a message from the Web VM to the DB VM on door 5432 be let in?"*:
 
 ```bash
 az network watcher test-ip-flow \
@@ -290,8 +329,116 @@ az network watcher test-ip-flow \
   --local 10.10.0.36:5432 --remote 10.10.0.4:50000
 ```
 
-- From the **Web VM** (`10.10.0.4`): we expect **Deny**, by rule 200 on `nsg-db`.
-- From the **App VM** (`10.10.0.68`): we expect **Allow**, by rule 100 on `nsg-db`.
+- `--vm` is the computer **receiving** the message (here, the DB VM).
+- `--local` is that computer's address and door.
+- `--remote` is the sender's address. The number after the colon (50000) is only a sample door on the sender's side. Any number works.
+
+We run it once for each conversation:
+
+| Conversation | Receiving VM | The message we describe | Azure should answer |
+|---|---|---|---|
+| ① Internet → Web | Web VM | From any internet address (e.g. `203.0.113.10`) to `10.10.0.4`, door 80 | **Allow**, rule 100 on `nsg-web` |
+| ② Web → App | App VM | From `10.10.0.4` to `10.10.0.68`, door 3000 | **Allow**, rule 100 on `nsg-app` |
+| ③ App → DB | DB VM | From `10.10.0.68` to `10.10.0.36`, door 5432 | **Allow**, rule 100 on `nsg-db` |
+| ✕ Web → DB | DB VM | From `10.10.0.4` to `10.10.0.36`, door 5432 | **Deny**, rule 200 on `nsg-db` |
+
+**Show the guard's full list of rules.** We will also save the list of rules that Azure is really using for each VM:
+
+```bash
+az network nic list-effective-nsg --resource-group <resource-group> --name <db-vm-nic-name>
+```
+
+This proves that rules 100 and 200 really exist, with the right numbers, and that nothing else was added by mistake.
+
+**Putting it together.** Each tool shows a different part of the picture:
+
+| Tool | What it shows | What it cannot show |
+|---|---|---|
+| `nc` / `curl` (Section 8.1) | What really happens to a real message | **Why** a message failed |
+| IP flow verify | **Which guard rule** allows or blocks a message | Whether the program is running, or whether a firewall inside the VM is blocking |
+
+We can only say *"the NSG blocked Web → DB"* when all three of these are true:
+
+1. The Web VM's attempt **times out**.
+2. IP flow verify says **Deny, rule 200 on `nsg-db`**.
+3. The App VM **can** reach the DB VM on the same door 5432.
+
+*Note: IP flow verify only works when Network Watcher is turned on in the Azure region and the VM is running.*
+
+### 8.3 Proving the internet cannot reach the App VM or DB VM
+
+The App VM and DB VM have **no public address**, so there is nothing to type into a laptop to test them. Instead, we prove two things:
+
+- **A.** The App VM and DB VM really have no public address.
+- **B.** Nothing that **does** have a public address passes internet traffic on to them.
+
+**Why B matters:** a computer with no public address can still be reached if something in front of it passes traffic on. For example, a load balancer, a gateway, or the Web VM itself could be set up to do this. In the office picture: the back office has no outside door, but we must also check that reception is not quietly letting visitors through.
+
+**A. No public address on the App VM or DB VM**
+
+**Check 1:** list every public address in our resource group.
+
+```bash
+az network public-ip list -g <resource-group> --query "[].{name:name, ip:ipAddress, attachedTo:ipConfiguration.id}" -o table
+```
+
+We expect **exactly one** public address, attached to the Web VM's network card.
+
+**Check 2:** show the addresses of every VM.
+
+```bash
+az vm list-ip-addresses -g <resource-group> -o table
+```
+
+We expect only the Web VM to have a public address. The App VM and DB VM should show private addresses only.
+
+**B. Nothing passes internet traffic on to them**
+
+**Check 3:** make sure there is no load balancer or application gateway. These Azure services sit in front of VMs and pass internet traffic to them.
+
+```bash
+az network lb list -g <resource-group> -o table
+az network application-gateway list -g <resource-group> -o table
+```
+
+We expect both lists to be **empty**.
+
+**Check 4:** list everything in the resource group, to make sure no other way in (such as Azure Firewall or Azure Front Door) has been added.
+
+```bash
+az resource list -g <resource-group> --query "[].{name:name, type:type}" -o table
+```
+
+We expect only the VNet, the three NSGs, the network cards, the three VMs, their disks and the one public IP.
+
+**Check 5:** make sure the Web VM does not pass messages on. Run these on the Web VM:
+
+```bash
+sysctl net.ipv4.ip_forward
+sudo iptables -t nat -L -n
+```
+
+- The first command should show `net.ipv4.ip_forward = 0`. This means the Web VM is **not** acting as a router.
+- The second command should show **no** `DNAT` lines. A `DNAT` line would mean "send messages that arrive here on to another computer".
+
+**Check 6:** make sure the web server only talks to the App VM. Run this on the Web VM:
+
+```bash
+grep -rn proxy_pass /etc/nginx/
+```
+
+`proxy_pass` is the setting that tells the web server (Nginx) where to send requests it cannot answer by itself. We expect it to point **only** at the App VM, `10.10.0.68:3000` (conversation ②), and **never** at the database door 5432. If a different web server is used, we check its matching setting.
+
+**Check 7:** try the App and DB doors on the public address. Run these from any laptop:
+
+```bash
+nc -zv -w 5 <web-public-ip> 3000
+nc -zv -w 5 <web-public-ip> 5432
+```
+
+Both should **time out**, because `nsg-web` only lets in door 80.
+
+**Result:** if all seven checks pass, the only way in from the internet is door 80 on the Web VM. The App VM and DB VM can only be reached through conversations ② and ③.
 
 ---
 
@@ -301,10 +448,10 @@ This design only works if the following points are handled. They are **not** dec
 
 | Item | Owner | What is needed |
 |---|---|---|
-| Final NSG rules | Section 2.2 (NSG) | Confirm rule names and exactly what each rule 200 blocks. The merged NSG diagram only fixes the **Web → DB block** on `nsg-db`. The wider "block others" rules on `nsg-app` and `nsg-web` are still a proposal. |
+| Final NSG rules | Section 2.2 (NSG) | Confirm rule names and exactly what each rule 200 blocks. The merged NSG diagram only fixes the **Web → DB block** on `nsg-db`. The wider "block others" rules on `nsg-app` and `nsg-web` are still a proposal. Section 2.2's current draft (`security-access-control.md`) also suggests HTTPS (door 443) as the main website door, and SSH (door 22) for admin login from one approved address. If Section 2.2 makes these final, this document must be updated to match. |
 | Programs must listen on the right address | Deployment team | The App program must accept connections on `10.10.0.68` (or `0.0.0.0`), not only `127.0.0.1`. PostgreSQL must accept connections from the App subnet. Otherwise ② and ③ fail with "connection refused", even if the NSGs are correct. |
 | Admin login, DNS, software updates | Deployment team / Section 2.2 | These are not part of the three customer conversations, but they must be planned before any extra outgoing blocks are added. |
-| HTTPS | Future work | We use HTTP (door 80) for the demo. Real customer data would need HTTPS (door 443). |
+| HTTPS | Future work | We use HTTP (door 80) for the demo only. Because HTTP is plain text, the demo must use **made-up test data only** (see the Demo safety rule in Section 4). Real customer data needs HTTPS (door 443). |
 
 ---
 
@@ -327,4 +474,10 @@ If Section 2.1 chooses different addresses, the addresses in this document must 
 
 ## In one sentence
 
-> **Customers can only reach the website, the website can only reach the app, and only the app can reach the database — and NSG rules make this happen, because Azure lets everything inside the network talk by default.**
+> **Customers can only reach the website, the website can reach the app but not the database, and only the app can reach the database. NSG rules make this happen, because Azure lets everything inside the network talk by default.**
+
+**What this depends on:**
+
+- The **Web → DB block** (rule 200 on `nsg-db`) is agreed in the team's merged NSG diagram.
+- The rules that block all other network traffic on `nsg-app` and `nsg-web` are **not yet agreed**. Section 2.2 must confirm them. Until then, Azure's built-in rule 65000 still allows some extra paths, for example DB VM → App VM.
+- Nothing has been tested on Azure yet. The design is only proven when every check in Section 8 passes.
