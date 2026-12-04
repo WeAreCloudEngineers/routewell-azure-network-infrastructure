@@ -1,3 +1,139 @@
+
+
+\## 2.3 Public Access Mechanism and Network Security Architecture
+
+
+
+\### 1. Overview
+
+
+
+RouteWell will use a controlled public access mechanism to allow external users to reach the application securely. The network design follows a defence-in-depth and least-privilege approach.
+
+
+
+The intended architecture separates the Web, Application, and Database tiers. The Application and Database tiers are intended to remain private and must not be directly accessible from the public Internet.
+
+
+
+The final subnet configuration, CIDR ranges, and public access mechanism are subject to confirmation by the relevant project groups.
+
+
+
+\### 2. Proposed Network Structure
+
+
+
+The proposed design uses an Azure Virtual Network (VNet) with separate subnets for the following tiers:
+
+
+
+\- \*\*Web Tier:\*\* Hosts the publicly accessible web application components.
+
+\- \*\*Application Tier:\*\* Hosts backend application services and accepts traffic only from approved Web Tier sources.
+
+\- \*\*Database Tier:\*\* Hosts database services and accepts traffic only from approved Application Tier sources.
+
+
+
+The number of subnets, subnet names, and CIDR ranges are pending confirmation from SG2.
+
+
+
+\### 3. Public Access Mechanism
+
+
+
+Azure Application Gateway WAF\_v2 is the preferred option currently under consideration for public application access. It has not yet been formally approved by SG3.
+
+
+
+If selected, the proposed traffic flow will be:
+
+
+
+1\. External users connect to the public frontend of the Application Gateway over HTTPS.
+
+2\. The Application Gateway forwards approved requests to the Web Tier using its private IP address.
+
+3\. The Web Tier communicates with the Application Tier through an approved application port.
+
+4\. The Application Tier communicates with the Database Tier through an approved database port.
+
+
+
+The Application and Database tiers will not expose public IP addresses or accept direct Internet connections.
+
+
+
+If another public access mechanism is selected, the traffic flow and corresponding security rules will be updated to reflect that decision.
+
+
+
+\### 4. Security Boundaries
+
+
+
+\- Public access must terminate at the approved public entry point.
+
+\- Backend services must not be exposed directly to the Internet.
+
+\- Communication between tiers must be restricted to approved source and destination ranges and ports.
+
+\- Network Security Groups (NSGs) will enforce the required inbound and outbound restrictions.
+
+\- Administrative access must use an approved restricted management method.
+
+
+
+\### 5. Outstanding Design Details
+
+
+
+The following details remain subject to confirmation:
+
+
+
+| Item                          | Status                    |
+
+| ----------------------------- | ------------------------- |
+
+| Public access mechanism       | Pending SG3 approval      |
+
+| VNet and subnet structure     | Pending SG2 confirmation  |
+
+| Subnet CIDR ranges            | TBC                       |
+
+| Web Tier backend port         | TBC                       |
+
+| Application Tier service port | TBC                       |
+
+| Database engine and port      | TBC                       |
+
+| Administrative access method  | Pending team confirmation |
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 \# RouteWell – Security and Access Control
 
 
