@@ -34,7 +34,8 @@ An arrow represents the direction a connection is initiated, not a separate pair
 5. Security control design
 The completed Phase 0 plan assigns nsg-web, nsg-app and nsg-db to the Web, App and DB subnets respectively. Specific inbound and outbound permissions use priority 100. Broader intra-VNet denies use priority 200 so that Azure's default AllowVNetInBound and corresponding VNet outbound behavior do not inadvertently permit unauthorized lateral traffic. Lower numbers have higher precedence. The diagram shows the principal permitted application pathways and a representative prohibited direct Web → DB pathway; the detailed NSG rule inventory remains in Section 2.2 of the worksheet.
 
-These are proposed rules and require validation. DNS, Azure platform traffic, maintenance/management mechanisms, and update paths are not illustrated and must be checked during deployment before applying restrictive outbound rules. Subnet separation alone does not enforce least-privilege access; it is the effective network security rules that provide the restriction.
+These are proposed rules and require validation. DNS, Azure platform traffic, maintenance/management mechanisms, and u''
+pdate paths are not illustrated and must be checked during deployment before applying restrictive outbound rules. Subnet separation alone does not enforce least-privilege access; it is the effective network security rules that provide the restriction.
 
 6. Visual legend and integration choices
 Visual element	Meaning
