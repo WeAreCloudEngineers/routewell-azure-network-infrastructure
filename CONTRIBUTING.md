@@ -1,4 +1,3 @@
-```markdown
 # Group 1 — Official Git & GitHub Contributing Guide
 
 This document defines the mandatory Git and GitHub workflow for all 22 contributors in **Group 1 (RouteWell — Multi-Tier Azure VNet Architecture)**. Following this workflow prevents merge conflicts, protects shared branches, and keeps our commit history clean and auditable.
@@ -242,7 +241,3 @@ Every commit must start with a clear prefix describing the type of change. Vague
 
 * **Zero Secrets in Git:** Never commit `.env` files, Azure credentials, subscription keys, passwords, or SSH private keys (`*.pem`, `*.key`, `id_rsa`, `id_ed25519`). Use `.env.example` for placeholder variable names only.
 * **Controlled Deployments:** A merged Pull Request does **not** automatically authorize running provisioning or teardown scripts against the shared Azure subscription. Only designated maintainers may execute live Azure deployments.
-
-```
-
-```

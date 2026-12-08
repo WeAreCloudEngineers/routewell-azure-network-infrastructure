@@ -34,8 +34,8 @@ Azure reserves five addresses in each IPv4 subnet. Choose the smallest subnet wh
 | **Tier** | **Hosts Needed Today** | **Hosts Needed in 6 Months** | **Subnet Mask Chosen** | **CIDR Range** | **Assignable IP Range** | **Usable IPs** | **Why This Size (Not Smaller/Larger)** |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Web** | 12 | 12 | `255.255.255.224` | `10.10.0.0/27` | 10.10.0.4 - 10.10.0.30 | 27 | A /28 yields 16 - 5 = 11 usable IPs (too small for 12 hosts); /27 is the smallest valid fit (32 - 5 = 27). |
-| **Application** | 20 | 40 | `255.255.255.192` | `10.10.0.32/26` | 10.10.0.68 - 10.10.0.126 | 59 | A /27 yields 32 - 5 = 27 usable IPs (too small for the 6-month doubling to 40 hosts); /26 is the smallest valid fit (64 - 5 = 59). |
-| **Database** | 6 | 6 | `255.255.255.240` | `10.10.0.64/28` | 10.10.0.36 - 10.10.0.46 | 11 | A /29 yields 8 - 5 = 3 usable IPs (too small for 6 hosts); /28 is the smallest valid fit (16 - 5 = 11). |
+| **Application** | 20 | 40 | `255.255.255.192` | `10.10.0.64/26` | 10.10.0.68 - 10.10.0.126 | 59 | A /27 yields 32 - 5 = 27 usable IPs (too small for the 6-month doubling to 40 hosts); /26 is the smallest valid fit (64 - 5 = 59). |
+| **Database** | 6 | 6 | `255.255.255.240` | `10.10.0.32/28` | 10.10.0.36 - 10.10.0.46 | 11 | A /29 yields 8 - 5 = 3 usable IPs (too small for 6 hosts); /28 is the smallest valid fit (16 - 5 = 11). |
 
 These ranges are aligned to valid subnet boundaries and do not overlap. The block `10.10.0.48–10.10.0.63` remains unused and can be reserved for future expansion.
 

@@ -463,12 +463,7 @@ This document uses the addresses in the team's **merged Section 2.4 diagrams**:
 - App `10.10.0.64/26`
 - DB `10.10.0.32/28`
 
-Two files on the Section 2.1 (CIDR) branch currently disagree with these:
-
-- `cidr/cidr-plan.md` lists App as `10.10.0.32/26` and DB as `10.10.0.64/28`. These look swapped, and `10.10.0.32/26` is not a valid subnet start.
-- `cidr/calculations.md` uses a different layout (`10.10.0.0/27`, `10.10.1.0/26`, `10.10.2.0/28`).
-
-If Section 2.1 chooses different addresses, the addresses in this document must be updated to match.
+> **Consolidation Update (Resolved):** Both `docs/phase-0/cidr/cidr-plan.md` (and `cidr-plan.pdf`) and `docs/phase-0/cidr/calculations.md` have now been aligned to these exact canonical CIDRs (`Web: 10.10.0.0/27`, `App: 10.10.0.64/26`, `DB: 10.10.0.32/28`), and the full 11-rule Section 2.2 NSG matrix (including priority `200` VNet deny rules on `nsg-web`, `nsg-app`, and `nsg-db`) is finalized in `docs/phase-0/nsg/nsg-rules.md` and `docs/phase-0-design.md`.
 
 ---
 

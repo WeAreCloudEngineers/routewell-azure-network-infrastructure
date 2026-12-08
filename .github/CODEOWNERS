@@ -28,10 +28,10 @@
 # Section 2.4: Architecture Diagram (Lead: Yewande | Final Reviewer: Jah'swill)
 /docs/phase-0/diagram/              
 
-<!-- # ------------------------------------------------------------------------
+# ------------------------------------------------------------------------
 # Week 2 & 3 Implementation (Group Lead Controlled)
 # ------------------------------------------------------------------------
-/scripts/                           @JzwylFSE
-/configs/                           @JzwylFSE
-/docs/incident-report.md            @JzwylFSE
-/screenshots/                       @JzwylFSE -->
+# /scripts/                           @JzwylFSE
+# /configs/                           @JzwylFSE
+# /docs/incident-report.md            @JzwylFSE
+# /screenshots/                       @JzwylFSE

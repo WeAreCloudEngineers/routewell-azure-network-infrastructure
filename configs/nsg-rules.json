@@ -1,0 +1,179 @@
+{
+  "project": "RouteWell Multi-Tier Azure VNet Architecture",
+  "vnet": {
+    "name": "vnet-routewell",
+    "addressSpace": "10.10.0.0/16",
+    "subnets": {
+      "web": {
+        "name": "snet-web",
+        "cidr": "10.10.0.0/27",
+        "nsg": "nsg-web",
+        "plannedVmPrivateIp": "10.10.0.4"
+      },
+      "app": {
+        "name": "snet-app",
+        "cidr": "10.10.0.64/26",
+        "nsg": "nsg-app",
+        "plannedVmPrivateIp": "10.10.0.68"
+      },
+      "db": {
+        "name": "snet-db",
+        "cidr": "10.10.0.32/28",
+        "nsg": "nsg-db",
+        "plannedVmPrivateIp": "10.10.0.36"
+      }
+    }
+  },
+  "networkSecurityGroups": {
+    "nsg-web": {
+      "subnet": "snet-web",
+      "description": "Controls traffic for the RouteWell public-facing Web Tier (10.10.0.0/27), permitting client web traffic and isolating lateral VNet movement.",
+      "rules": [
+        {
+          "name": "Allow-Internet-HTTP-Inbound",
+          "priority": 100,
+          "direction": "Inbound",
+          "access": "Allow",
+          "protocol": "Tcp",
+          "sourceAddressPrefix": "Internet",
+          "sourcePortRange": "*",
+          "destinationAddressPrefix": "10.10.0.0/27",
+          "destinationPortRange": "80",
+          "description": "Permits public HTTP traffic to Nginx on the Web tier."
+        },
+        {
+          "name": "Deny-VNet-Inbound",
+          "priority": 200,
+          "direction": "Inbound",
+          "access": "Deny",
+          "protocol": "*",
+          "sourceAddressPrefix": "VirtualNetwork",
+          "sourcePortRange": "*",
+          "destinationAddressPrefix": "10.10.0.0/27",
+          "destinationPortRange": "*",
+          "description": "Overrides Azure default AllowVNetInBound to block unwanted internal VNet traffic."
+        },
+        {
+          "name": "Allow-Web-To-App-Outbound",
+          "priority": 100,
+          "direction": "Outbound",
+          "access": "Allow",
+          "protocol": "Tcp",
+          "sourceAddressPrefix": "10.10.0.0/27",
+          "sourcePortRange": "*",
+          "destinationAddressPrefix": "10.10.0.64/26",
+          "destinationPortRange": "3000",
+          "description": "Allows outbound API calls from Web tier to Application tier on TCP 3000."
+        },
+        {
+          "name": "Deny-Web-To-VNet-Outbound",
+          "priority": 200,
+          "direction": "Outbound",
+          "access": "Deny",
+          "protocol": "*",
+          "sourceAddressPrefix": "10.10.0.0/27",
+          "sourcePortRange": "*",
+          "destinationAddressPrefix": "VirtualNetwork",
+          "destinationPortRange": "*",
+          "description": "Prevents lateral movement from Web tier to other VNet subnets."
+        }
+      ]
+    },
+    "nsg-app": {
+      "subnet": "snet-app",
+      "description": "Isolates the RouteWell Application Tier (10.10.0.64/26), allowing traffic strictly from Web tier on TCP 3000 and outbound to DB tier on TCP 5432.",
+      "rules": [
+        {
+          "name": "Allow-Web-To-App-Inbound",
+          "priority": 100,
+          "direction": "Inbound",
+          "access": "Allow",
+          "protocol": "Tcp",
+          "sourceAddressPrefix": "10.10.0.0/27",
+          "sourcePortRange": "*",
+          "destinationAddressPrefix": "10.10.0.64/26",
+          "destinationPortRange": "3000",
+          "description": "Allows Web tier to call the Node.js backend API on TCP 3000."
+        },
+        {
+          "name": "Deny-VNet-Inbound",
+          "priority": 200,
+          "direction": "Inbound",
+          "access": "Deny",
+          "protocol": "*",
+          "sourceAddressPrefix": "VirtualNetwork",
+          "sourcePortRange": "*",
+          "destinationAddressPrefix": "10.10.0.64/26",
+          "destinationPortRange": "*",
+          "description": "Blocks unauthorized internal traffic to the Application tier."
+        },
+        {
+          "name": "Allow-App-To-DB-Outbound",
+          "priority": 100,
+          "direction": "Outbound",
+          "access": "Allow",
+          "protocol": "Tcp",
+          "sourceAddressPrefix": "10.10.0.64/26",
+          "sourcePortRange": "*",
+          "destinationAddressPrefix": "10.10.0.32/28",
+          "destinationPortRange": "5432",
+          "description": "Allows outbound PostgreSQL queries from Application tier to Database tier."
+        },
+        {
+          "name": "Deny-App-To-VNet-Outbound",
+          "priority": 200,
+          "direction": "Outbound",
+          "access": "Deny",
+          "protocol": "*",
+          "sourceAddressPrefix": "10.10.0.64/26",
+          "sourcePortRange": "*",
+          "destinationAddressPrefix": "VirtualNetwork",
+          "destinationPortRange": "*",
+          "description": "Restricts unnecessary outbound internal VNet traffic from Application tier."
+        }
+      ]
+    },
+    "nsg-db": {
+      "subnet": "snet-db",
+      "description": "Enforces strict isolation for the RouteWell Database Tier (10.10.0.32/28), permitting PostgreSQL connections exclusively from Application tier.",
+      "rules": [
+        {
+          "name": "Allow-App-To-DB-Inbound",
+          "priority": 100,
+          "direction": "Inbound",
+          "access": "Allow",
+          "protocol": "Tcp",
+          "sourceAddressPrefix": "10.10.0.64/26",
+          "sourcePortRange": "*",
+          "destinationAddressPrefix": "10.10.0.32/28",
+          "destinationPortRange": "5432",
+          "description": "Permits Application tier to query PostgreSQL on TCP 5432."
+        },
+        {
+          "name": "Deny-VNet-Inbound",
+          "priority": 200,
+          "direction": "Inbound",
+          "access": "Deny",
+          "protocol": "*",
+          "sourceAddressPrefix": "VirtualNetwork",
+          "sourcePortRange": "*",
+          "destinationAddressPrefix": "10.10.0.32/28",
+          "destinationPortRange": "*",
+          "description": "Enforces strict DB isolation and blocks direct Web-to-DB traffic."
+        },
+        {
+          "name": "Deny-DB-To-VNet-Outbound",
+          "priority": 200,
+          "direction": "Outbound",
+          "access": "Deny",
+          "protocol": "*",
+          "sourceAddressPrefix": "10.10.0.32/28",
+          "sourcePortRange": "*",
+          "destinationAddressPrefix": "VirtualNetwork",
+          "destinationPortRange": "*",
+          "description": "Prevents DB tier from initiating outbound VNet connections (stateful return traffic remains allowed)."
+        }
+      ]
+    }
+  }
+}
