@@ -1,0 +1,20 @@
+#cloud-config
+package_update: true
+packages:
+  - postgresql
+write_files:
+  - path: /tmp/configure-routewell-db.sh
+    permissions: '0700'
+    content: |
+      #!/usr/bin/env bash
+      set -Eeuo pipefail
+      PG_CONF="$(find /etc/postgresql -name postgresql.conf -print -quit)"
+      PG_HBA="$(find /etc/postgresql -name pg_hba.conf -print -quit)"
+      sed -ri "s/^#?listen_addresses\s*=.*/listen_addresses = '*'/" "${PG_CONF}"
+      printf '\nhost all all 10.10.0.64/26 scram-sha-256\n' >> "${PG_HBA}"
+      systemctl restart postgresql
+      sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='routewell'" | grep -q 1 || sudo -u postgres createdb routewell
+      printf ready > /var/lib/routewell-db-ready
+runcmd:
+  - [/tmp/configure-routewell-db.sh]
+final_message: "RouteWell DB tier is ready"

@@ -1,0 +1,28 @@
+#cloud-config
+package_update: true
+packages:
+  - nginx
+  - curl
+write_files:
+  - path: /etc/nginx/sites-available/default
+    permissions: '0644'
+    content: |
+      server {
+        listen 80 default_server;
+        listen [::]:80 default_server;
+
+        location / {
+          default_type text/html;
+          return 200 '<!doctype html><title>RouteWell</title><h1>RouteWell Web Tier Group 1</h1><p>Web VM: 10.10.0.4</p><p><a href="/api/health">Check the App and DB path</a></p>';
+        }
+
+        location /api/ {
+          proxy_pass http://10.10.0.68:3000/;
+          proxy_set_header Host $host;
+        }
+      }
+runcmd:
+  - [systemctl, enable, --now, nginx]
+  - [nginx, -t]
+  - [sh, -c, "printf ready > /var/lib/routewell-web-ready"]
+final_message: "RouteWell Web tier is ready"

@@ -1,0 +1,13 @@
+141:          "name": "Allow-App-To-DB-Inbound",
+142-          "priority": 100,
+143-          "direction": "Inbound",
+144-          "access": "Allow",
+145-          "protocol": "Tcp",
+146-          "sourceAddressPrefix": "10.10.0.64/26",
+147-          "sourcePortRange": "*",
+148-          "destinationAddressPrefix": "10.10.0.32/28",
+149-          "destinationPortRange": "5432",
+150-          "description": "Permits Application tier to query PostgreSQL on TCP 5432."
+151-        },
+152-        {
+153-          "name": "Deny-VNet-Inbound",

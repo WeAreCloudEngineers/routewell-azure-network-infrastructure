@@ -72,9 +72,90 @@ routewell-azure-network-infrastructure/
 
 ## Setup, Deployment & Teardown (Week 2–3)
 
-1. Copy `.env.example` to `.env` locally (never commit `.env`) and populate your Azure subscription and SSH public key path.
-2. Authenticate with Azure CLI: `az login`.
-3. Deployment (`scripts/deploy.sh`), connectivity validation (`scripts/test-connectivity.sh`), and teardown (`scripts/teardown.sh`) scripts will be added in Week 2 following Phase 0 approval.
+### Prerequisites
+
+- Azure CLI 2.91 or later and a Bash environment (Git Bash, WSL, Linux, macOS, or Azure Cloud Shell).
+- Permission to create resource groups, networks, public IPs, NICs, and VMs in the target subscription.
+- An SSH key pair. Generate one with `ssh-keygen -t ed25519` if needed. The private key is never read by these scripts.
+- Enough regional quota for three `Standard_F1als_v7` Linux VMs (three vCPUs total). Change `VM_SIZE` in `.env` only if that SKU is unavailable.
+
+Do not put an Azure password in this repository or pass it on a command line. Sign in interactively:
+
+```bash
+az login --use-device-code
+az account set --subscription 5832b992-3ec9-4f57-82f9-1e5e77aef4cf
+az account show --query '{user:user.name, subscription:name, id:id}' --output table
+```
+
+The last command must show the intended account and subscription before deployment.
+
+### Deploy
+
+```bash
+cp .env.example .env
+# Review .env, especially the subscription, region, resource-group name, and SSH public-key path.
+bash scripts/deploy.sh
+```
+
+The deployment script performs these steps in order:
+
+1. Verifies authentication and selects the configured subscription.
+2. Refuses to overwrite a populated resource group; an existing empty group may be reused after a failed regional preflight.
+3. Creates `rg-routewell-capstone`, the three NSGs, and exactly the 11 approved user-defined rules.
+4. Creates `vnet-routewell` (`10.10.0.0/16`) and the Web `/27`, App `/26`, and DB `/28` subnets.
+5. Creates one Standard static public IP for the Web NIC only, then NICs with private IPs `.4`, `.68`, and `.36`.
+6. Creates one Ubuntu Linux VM per subnet and configures Nginx `:80`, Node.js `:3000`, and PostgreSQL `:5432` through cloud-init.
+7. Prints the Web public URL.
+
+**Build-divergence note:** because Azure VNets created with post-March-2026 APIs default to private subnets, the script explicitly enables nonprivate/default outbound access for package bootstrap; this adds no inbound public endpoint, and App/DB still have no Public IP resource.
+
+**Region note:** live deployment moved to East US after Azure reported capacity restrictions for the usable one-vCPU VM families in UK South and North Europe, while West Europe rejected new resources for this subscription. A capacity probe confirmed `Standard_F1als_v7` in East US. Region and VM size were not Phase 0 security decisions, so the VNet, subnet, NSG, addressing, and public-access design are unchanged.
+
+### Validate and capture evidence
+
+```bash
+bash scripts/verify.sh
+```
+
+The script waits for cloud-init and runs the tests from inside the source tier using Azure Run Command:
+
+- Web (`10.10.0.4`) to App (`10.10.0.68:3000`) must succeed.
+- App (`10.10.0.68`) to DB (`10.10.0.36:5432`) must succeed.
+- Web (`10.10.0.4`) to DB (`10.10.0.36:5432`) must fail and is reported as a pass for the security control.
+
+Raw output is saved in `screenshots/command-output/`. Follow [screenshots/README.md](screenshots/README.md) for the required terminal/browser captures. Run verification before any failure injection so the baseline evidence remains separate.
+
+### Teardown
+
+```bash
+bash scripts/teardown.sh
+```
+
+The script checks the subscription, shows the exact resource-group target, and requires typing its full name before requesting asynchronous deletion.
+
+## NSG Rules Mapped to the Phase 0 Worksheet
+
+The canonical machine-readable values are in [configs/nsg-rules.json](configs/nsg-rules.json). The implementation below maps one-for-one to the justification in [Phase 0 section 2.2](docs/phase-0-design.md#22-nsg-rule-justification); no SSH or other convenience rule is created.
+
+| Implemented rule | NSG / priority / direction | Phase 0 justification |
+| :--- | :--- | :--- |
+| `Allow-Internet-HTTP-Inbound` | Web / 100 / Inbound | Exposes only Nginx TCP 80 to public clients. |
+| `Deny-VNet-Inbound` | Web / 200 / Inbound | Overrides Azure's broad default intra-VNet inbound allow. |
+| `Allow-Web-To-App-Outbound` | Web / 100 / Outbound | Permits the approved Web-to-App API path on TCP 3000. |
+| `Deny-Web-To-VNet-Outbound` | Web / 200 / Outbound | Blocks all other Web lateral movement, including Web-to-DB. |
+| `Allow-Web-To-App-Inbound` | App / 100 / Inbound | Lets only the Web subnet reach the Node.js API on TCP 3000. |
+| `Deny-VNet-Inbound` | App / 200 / Inbound | Blocks other intra-VNet traffic that Azure would allow by default. |
+| `Allow-App-To-DB-Outbound` | App / 100 / Outbound | Permits the approved App-to-PostgreSQL path on TCP 5432. |
+| `Deny-App-To-VNet-Outbound` | App / 200 / Outbound | Blocks all other App-initiated intra-VNet traffic. |
+| `Allow-App-To-DB-Inbound` | DB / 100 / Inbound | Lets only the App subnet query PostgreSQL on TCP 5432. |
+| `Deny-VNet-Inbound` | DB / 200 / Inbound | Overrides Azure's default and enforces DB isolation from Web and future subnets. |
+| `Deny-DB-To-VNet-Outbound` | DB / 200 / Outbound | Prevents DB-initiated lateral connections; stateful replies remain allowed. |
+
+Azure also displays built-in NSG defaults at priorities `65000` and above. Those are platform rules, not extra rules created by this project.
+
+## Incident Exercise and Report
+
+Only perform failure injection after saving the successful baseline screenshots. Use [docs/incident-report.md](docs/incident-report.md) as the report and evidence checklist. A safe, reversible drill is to remove `Allow-App-To-DB-Inbound`, observe App-to-DB fail, inspect effective NSG rules and the DB listener, then recreate the rule with the original values from `configs/nsg-rules.json`. Record every command and its output; do not invent observations before the drill is run.
 
 ---
 

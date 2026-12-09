@@ -1,0 +1,6 @@
+Enable succeeded: 
+[stdout]
+RECOVERY CONFIRMED: App can reach DB on TCP 5432
+
+[stderr]
+

@@ -1,0 +1,30 @@
+
+==> web-to-app-success on vm-routewell-web
+Enable succeeded: 
+[stdout]
+{"service":"routewell-app","app":"ok","databaseTcp5432":"reachable"}
+PASS: Web -> App TCP 3000 is allowed
+
+[stderr]
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0100    69    0    69    0     0   6232      0 --:--:-- --:--:-- --:--:--  6900
+
+
+==> app-to-db-success on vm-routewell-app
+Enable succeeded: 
+[stdout]
+PASS: App -> DB TCP 5432 is allowed
+
+[stderr]
+
+
+==> web-to-db-blocked on vm-routewell-web
+Enable succeeded: 
+[stdout]
+PASS: Web -> DB TCP 5432 is blocked as designed
+
+[stderr]
+
+
+All three required connectivity checks passed. Raw command output is in /c/Users/WANDE/Desktop/routewell-azure-network-infrastructure/screenshots/command-output.

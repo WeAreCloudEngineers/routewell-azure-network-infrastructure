@@ -1,0 +1,10 @@
+Enable succeeded: 
+[stdout]
+{"service":"routewell-app","app":"ok","databaseTcp5432":"reachable"}
+PASS: Web -> App TCP 3000 is allowed
+
+[stderr]
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0100    69    0    69    0     0  13833      0 --:--:-- --:--:-- --:--:-- 17250
+
