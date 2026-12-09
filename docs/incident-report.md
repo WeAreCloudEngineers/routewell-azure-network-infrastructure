@@ -6,7 +6,7 @@
 |---|---|
 | Incident date | 9 December 2026 (WAT, UTC+01:00) |
 | Recorded preparation time | 02:28:29 WAT (Azure session preparation, **not** the deletion time) |
-| Failure-injection time | The missing rule was observed at **02:46 WAT** |
+| Failure-injection observation | Rule deletion verified at **02:38 WAT**; missing-rule screenshot captured at **02:46 WAT** |
 | Recovery time | The rule restoration and successful recovery tests occurred **03:18 WAT** |
 | Subscription | Routewell Subscription |
 | Resource group / region | `rg-routewell-capstone` / `eastus` |
@@ -39,7 +39,7 @@ This demonstrates that the public Web-to-App request path remained accessible wh
 
 ## 2. Investigation trail
 
-The times below are the observation times you supplied in your report. They are not necessarily the exact Azure resource-change timestamps.
+The times below record the team's local observation timestamps (WAT) during the controlled drill rather than Azure control-plane resource-change timestamps.
 
 | Time (WAT) | Check performed | Observed result | What it established |
 |---|---|---|---|
@@ -49,7 +49,7 @@ The times below are the observation times you supplied in your report. They are 
 | 03:01 | Checked `vm-routewell-db` power state | `VM running` | Ruled out a powered-off DB VM |
 | 03:03 | Ran `systemctl is-active postgresql` and `sudo ss -lntp` on the DB VM | PostgreSQL `active`; listening on `0.0.0.0:5432` and `[::]:5432` | Ruled out a stopped PostgreSQL service or missing TCP listener |
 | 03:04 | Compared the intended rule configuration with deployed `nsg-db` rules | Pre-injection configuration included `Allow-App-To-DB-Inbound`; live rule list did not | Identified configuration drift caused by rule deletion |
-| 03:05 | Checked `snet-db`'s NSG association | Confirmed by your local verification; retain the recorded output below | Verified that the intended Database NSG was associated with the subnet |
+| 03:05 | Checked `snet-db`'s NSG association | Returned `/providers/Microsoft.Network/networkSecurityGroups/nsg-db` | Verified that the intended Database NSG remained associated with `snet-db` |
 
 **Investigation evidence:** [PostgreSQL service and listener](../screenshots/incident/04-postgresql-healthy.png) · [NSG rule inventory](../screenshots/incident/01-rule-missing.png) · [Database NSG association output](../screenshots/incident/db-subnet-nsg-association.txt) · [Rule configuration before injection](../screenshots/incident/rule-before-injection.json).
 

@@ -53,7 +53,8 @@ routewell-azure-network-infrastructure/
 ├── docs/
 │   ├── architecture.png                         # Final exported RouteWell architecture diagram
 │   ├── phase-0-design.md                        # Consolidated Phase 0 worksheet (Sections 2.1–2.4)
-│   ├── validation-report.md                     # Connectivity tests & troubleshooting log (Week 3)
+│   ├── validation-report.md                     # Live Azure connectivity & resource validation report
+│   ├── incident-report.md                       # Controlled NSG failure drill & recovery postmortem
 │   └── phase-0/
 │       ├── cidr/                                # Section 2.1: CIDR plan (.md/.pdf) & calculations
 │       │   └── components/                      # Member tier-host research (Web, App, DB)
@@ -64,8 +65,18 @@ routewell-azure-network-infrastructure/
 │       └── diagram/                             # Section 2.4: Final integrated diagram & explanation
 │           ├── architecture/                    # Final .drawio, .png, and explanation .pdf
 │           └── components/                      # Member VNet, VM placement, and NSG diagram pieces
-├── scripts/                                     # Azure CLI & Bash automation scripts (Week 2)
-└── screenshots/                                 # Azure Portal & connectivity test evidence (Week 2–3)
+├── scripts/
+│   ├── deploy.sh                                # End-to-end Azure CLI provisioning script
+│   ├── verify.sh                                # Live tier-to-tier connectivity verification script
+│   ├── teardown.sh                              # Safe Resource Group deletion script
+│   └── cloud-init/                              # Cloud-init VM bootstrap specs (web, app, db)
+└── screenshots/
+    ├── README.md                                # Index of baseline & incident evidence
+    ├── routewell-web-tier.png                   # Browser proof of public Web Tier (:80)
+    ├── app-db.png                               # Browser proof of /api/health (App -> DB reachable)
+    ├── test-output.png                          # Terminal proof of scripts/verify.sh (all 3 checks)
+    ├── command-output/                          # Raw CLI verification logs
+    └── incident/                                # Controlled failure screenshots (01–07) & CLI logs
 ```
 
 ---
@@ -83,7 +94,7 @@ Do not put an Azure password in this repository or pass it on a command line. Si
 
 ```bash
 az login --use-device-code
-az account set --subscription 5832b992-3ec9-4f57-82f9-1e5e77aef4cf
+az account set --subscription <your-subscription-id>
 az account show --query '{user:user.name, subscription:name, id:id}' --output table
 ```
 
@@ -153,9 +164,10 @@ The canonical machine-readable values are in [configs/nsg-rules.json](configs/ns
 
 Azure also displays built-in NSG defaults at priorities `65000` and above. Those are platform rules, not extra rules created by this project.
 
-## Incident Exercise and Report
+## Validation & Incident Exercise
 
-Only perform failure injection after saving the successful baseline screenshots. Use [docs/incident-report.md](docs/incident-report.md) as the report and evidence checklist. A safe, reversible drill is to remove `Allow-App-To-DB-Inbound`, observe App-to-DB fail, inspect effective NSG rules and the DB listener, then recreate the rule with the original values from `configs/nsg-rules.json`. Record every command and its output; do not invent observations before the drill is run.
+- **Baseline Validation Report:** [docs/validation-report.md](docs/validation-report.md) documents the live Azure resource checks and allowed/blocked connectivity matrix (Web → App `:3000`, App → DB `:5432`, Web → DB `:5432` blocked, and public Web `:80`).
+- **Controlled Failure Incident Report:** [docs/incident-report.md](docs/incident-report.md) documents the completed NSG failure drill (removing `Allow-App-To-DB-Inbound` from `nsg-db`, observing the degraded `/api/health` and TCP `5432` timeout, ruling out DB VM and PostgreSQL service faults, restoring the rule from `configs/nsg-rules.json`, and verifying full recovery), backed by screenshots and CLI logs in [screenshots/incident/](screenshots/incident/).
 
 ---
 

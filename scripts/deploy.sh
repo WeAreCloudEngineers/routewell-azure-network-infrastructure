@@ -120,7 +120,7 @@ az network vnet create \
   --address-prefixes 10.10.0.0/16 \
   --output none
 
-# Explicit nonprivate outbound is required for apt bootstrap on new VNets after
+# Explicit nonprivate outbound is required for apt bootstrap on new VNets after March 31, 2026.
 # It adds no inbound public endpoint.
 az network vnet subnet create --resource-group "${AZURE_RESOURCE_GROUP}" --vnet-name "${VNET_NAME}" --name "${WEB_SUBNET}" --address-prefixes 10.10.0.0/27 --network-security-group nsg-web --default-outbound-access true --output none
 az network vnet subnet create --resource-group "${AZURE_RESOURCE_GROUP}" --vnet-name "${VNET_NAME}" --name "${APP_SUBNET}" --address-prefixes 10.10.0.64/26 --network-security-group nsg-app --default-outbound-access true --output none
