@@ -1,0 +1,10 @@
+Enable succeeded: 
+[stdout]
+Service status:
+active
+TCP listener:
+LISTEN 0      244          0.0.0.0:5432      0.0.0.0:*    users:(("postgres",pid=3346,fd=5))       
+LISTEN 0      244             [::]:5432         [::]:*    users:(("postgres",pid=3346,fd=6))       
+
+[stderr]
+

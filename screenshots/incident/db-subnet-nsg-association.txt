@@ -1,0 +1,1 @@
+/subscriptions/5832b992-3ec9-4f57-82f9-1e5e77aef4cf/resourceGroups/rg-routewell-capstone/providers/Microsoft.Network/networkSecurityGroups/nsg-db

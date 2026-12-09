@@ -1,0 +1,3 @@
+Name                     Priority    Access    Direction    Source         Destination    Port
+-----------------------  ----------  --------  -----------  -------------  -------------  ------
+Allow-App-To-DB-Inbound  100         Allow     Inbound      10.10.0.64/26  10.10.0.32/28  5432

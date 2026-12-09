@@ -1,0 +1,5 @@
+Observed: 2026-12-09
+Endpoint: http://20.25.107.130
+Result: HTTP request succeeded
+
+<!doctype html><title>RouteWell</title><h1>RouteWell Web Tier</h1><p>Web VM: 10.10.0.4</p><p><a href="/api/health">Check the App and DB path</a></p>

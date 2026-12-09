@@ -1,0 +1,20 @@
+{
+  "access": "Allow",
+  "destinationAddressPrefix": "10.10.0.32/28",
+  "destinationAddressPrefixes": [],
+  "destinationPortRange": "5432",
+  "destinationPortRanges": [],
+  "direction": "Inbound",
+  "etag": "W/\"2fc36354-d9bc-4a94-8cff-11a9dda54d0e\"",
+  "id": "/subscriptions/5832b992-3ec9-4f57-82f9-1e5e77aef4cf/resourceGroups/rg-routewell-capstone/providers/Microsoft.Network/networkSecurityGroups/nsg-db/securityRules/Allow-App-To-DB-Inbound",
+  "name": "Allow-App-To-DB-Inbound",
+  "priority": 100,
+  "protocol": "Tcp",
+  "provisioningState": "Succeeded",
+  "resourceGroup": "rg-routewell-capstone",
+  "sourceAddressPrefix": "10.10.0.64/26",
+  "sourceAddressPrefixes": [],
+  "sourcePortRange": "*",
+  "sourcePortRanges": [],
+  "type": "Microsoft.Network/networkSecurityGroups/securityRules"
+}
