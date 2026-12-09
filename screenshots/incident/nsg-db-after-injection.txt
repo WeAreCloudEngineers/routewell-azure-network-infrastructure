@@ -1,0 +1,4 @@
+Name                      ResourceGroup          Priority    SourcePortRanges    SourceAddressPrefixes    SourceASG    Access    Protocol    Direction    DestinationPortRanges    DestinationAddressPrefixes    DestinationASG
+------------------------  ---------------------  ----------  ------------------  -----------------------  -----------  --------  ----------  -----------  -----------------------  ----------------------------  ----------------
+Deny-VNet-Inbound         rg-routewell-capstone  200         *                   VirtualNetwork           None         Deny      *           Inbound      *                        10.10.0.32/28                 None
+Deny-DB-To-VNet-Outbound  rg-routewell-capstone  200         *                   10.10.0.32/28            None         Deny      *           Outbound     *                        VirtualNetwork                None

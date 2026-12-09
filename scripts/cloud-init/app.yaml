@@ -1,0 +1,46 @@
+#cloud-config
+package_update: true
+packages:
+  - nodejs
+write_files:
+  - path: /opt/routewell/app.js
+    permissions: '0644'
+    content: |
+      const http = require('http');
+      const net = require('net');
+
+      function databaseCheck(callback) {
+        const socket = net.createConnection({ host: '10.10.0.36', port: 5432 });
+        const timer = setTimeout(() => socket.destroy(new Error('timeout')), 3000);
+        socket.on('connect', () => { clearTimeout(timer); socket.end(); callback(true); });
+        socket.on('error', () => { clearTimeout(timer); callback(false); });
+      }
+
+      http.createServer((req, res) => {
+        databaseCheck((dbUp) => {
+          const body = JSON.stringify({ service: 'routewell-app', app: 'ok', databaseTcp5432: dbUp ? 'reachable' : 'unreachable' });
+          res.writeHead(dbUp ? 200 : 503, { 'Content-Type': 'application/json' });
+          res.end(body + '\n');
+        });
+      }).listen(3000, '0.0.0.0');
+  - path: /etc/systemd/system/routewell-app.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=RouteWell Node.js API
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      ExecStart=/usr/bin/node /opt/routewell/app.js
+      Restart=always
+      User=nobody
+      Group=nogroup
+
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, --now, routewell-app]
+  - [sh, -c, "printf ready > /var/lib/routewell-app-ready"]
+final_message: "RouteWell App tier is ready"

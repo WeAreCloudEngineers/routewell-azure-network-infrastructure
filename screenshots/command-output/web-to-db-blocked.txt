@@ -1,0 +1,6 @@
+Enable succeeded: 
+[stdout]
+PASS: Web -> DB TCP 5432 is blocked as designed
+
+[stderr]
+

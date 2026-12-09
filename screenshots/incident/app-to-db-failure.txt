@@ -1,0 +1,6 @@
+Enable succeeded: 
+[stdout]
+INCIDENT CONFIRMED: App cannot reach DB on TCP 5432; test_exit=124
+
+[stderr]
+
